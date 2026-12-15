@@ -20,7 +20,7 @@ export type Settings = {
   councilJudge: string;
   routerModel: string;
   routes: Partial<Record<RouteCategory, string>>;
-  smartPick: boolean;
+  smartPickOn: boolean;
   maxCompareCost: number;
 };
 
@@ -33,7 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   councilJudge: "",
   routerModel: "",
   routes: {},
-  smartPick: true,
+  smartPickOn: true,
   maxCompareCost: 0.05
 };
 

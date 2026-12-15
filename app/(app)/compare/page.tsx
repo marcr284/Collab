@@ -44,7 +44,7 @@ function CompareInner() {
   const [failedPrompt, setFailedPrompt] = useState("");
   const [judgeOverride, setJudgeOverride] = useState("");
 
-  const smart = settings.smartPick;
+  const smart = settings.smartPickOn;
   const picked = smart ? smartModels : settings.compareModels;
   const judge = judgeOverride || settings.councilJudge || suggest("judge");
 
@@ -140,7 +140,7 @@ function CompareInner() {
             <ModelPicker value={settings.compareModels} onChange={v => update({ compareModels: v })} max={4} />
           </div>
         )}
-        <button className="smart-toggle" onClick={() => update({ smartPick: !smart })} aria-pressed={smart}
+        <button className="smart-toggle" onClick={() => update({ smartPickOn: !smart })} aria-pressed={smart}
           title="Collab reads your question and picks the cheapest models that suit it">
           <span className={`switch${smart ? " on" : ""}`}><span /></span> Smart pick
         </button>
@@ -160,7 +160,7 @@ function CompareInner() {
           <div className="warn-text">Smart pick couldn't choose models: {pickError}</div>
           <div className="proposal-actions">
             {failedPrompt && <button className="btn sm" onClick={() => send(failedPrompt)}>Try again</button>}
-            <button className="btn ghost sm" onClick={() => { setPickError(""); update({ smartPick: false }); }}>Turn off Smart pick and choose myself</button>
+            <button className="btn ghost sm" onClick={() => { setPickError(""); update({ smartPickOn: false }); }}>Turn off Smart pick and choose myself</button>
           </div>
         </div>
       )}

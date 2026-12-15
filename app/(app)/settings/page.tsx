@@ -52,7 +52,7 @@ export default function SettingsPage() {
         <h2>Smart pick (Compare)</h2>
         <p className="muted small">When on, Compare chooses the cheapest suitable models for each question and shows you its picks before running.</p>
         <label className="row-label">
-          <input type="checkbox" checked={settings.smartPick} onChange={e => update({ smartPick: e.target.checked })} />
+          <input type="checkbox" checked={settings.smartPickOn} onChange={e => update({ smartPickOn: e.target.checked })} />
           Turn Smart pick on by default
         </label>
         <label className="field">Cost cap per comparison, in US dollars (0 = no cap)
