@@ -27,7 +27,12 @@ export async function POST(req: Request) {
     .map((m: any) => ({ id: m.id, name: m.name, context: m.context_length, created: m.created, prompt: parseFloat(m.pricing?.prompt) || 0, completion: parseFloat(m.pricing?.completion) || 0 }));
 
   const c = await classify(prompt, routerModel, process.env.OPENROUTER_API_KEY);
-  const sel = selectModels({ models, category: c.category, difficulty: c.difficulty, freeOnly, cap, promptChars: prompt.length, systemChars, exclude, count });
+  let sel = selectModels({ models, category: c.category, difficulty: c.difficulty, freeOnly, cap, promptChars: prompt.length, systemChars, exclude, count });
+  // "Different models" must not leave the user with fewer than three; fall back to allowing repeats.
+  if (exclude.length && !count && sel.picks.length < 3) {
+    sel = selectModels({ models, category: c.category, difficulty: c.difficulty, freeOnly, cap, promptChars: prompt.length, systemChars });
+    sel.notes.push("Not enough different models were available, so some picks repeat the earlier ones.");
+  }
   const out: PickResult = { category: c.category, difficulty: c.difficulty, reason: c.reason, method: c.method, picks: sel.picks, backups: sel.backups, estTotal: sel.estTotal, cap, notes: sel.notes };
   return NextResponse.json(out);
 }

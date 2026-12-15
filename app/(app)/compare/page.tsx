@@ -50,6 +50,7 @@ function CompareInner() {
   const [judgeOverride, setJudgeOverride] = useState("");
   const [needMore, setNeedMore] = useState(false);
   const [target, setTarget] = useState<Target>({ kind: "new" });
+  const [avoid, setAvoid] = useState<string[]>([]); // models from the last comparison, skipped when the user asks for different ones
 
   const smart = settings.smartPickOn;
   const picked = smart ? smartModels : settings.compareModels;
@@ -173,7 +174,7 @@ function CompareInner() {
     try {
       const res = await fetch("/api/pick-models", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, routerModel: settings.routerModel || suggest("router"), freeOnly: settings.freeOnly, maxCost: settings.compareCostCap, systemChars: settings.systemPrompt.length })
+        body: JSON.stringify({ prompt, routerModel: settings.routerModel || suggest("router"), freeOnly: settings.freeOnly, maxCost: settings.compareCostCap, systemChars: settings.systemPrompt.length, exclude: avoid })
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || `Error ${res.status}`);
@@ -187,7 +188,7 @@ function CompareInner() {
   const confirm = () => {
     if (!proposal || proposal.models.length < MIN_OK) return;
     const { prompt, models: ids } = proposal;
-    setSmartModels(ids); setProposal(null);
+    setSmartModels(ids); setProposal(null); setAvoid([]);
     runRound(prompt, ids, (proposal.data.backups || []).map(b => b.id).filter(id => !ids.includes(id)));
   };
 
@@ -393,11 +394,11 @@ function CompareInner() {
       {rounds.length > 0 && !proposal && !picking && (
         <div className="follow-bar">
           {target.kind === "winner" && <><span>Follow-up questions go to <b>{name(target.model)}</b> only (the council's pick).</span><button className="btn ghost sm" onClick={() => setTarget({ kind: "ask" })}>Compare again</button></>}
-          {target.kind === "same" && <><span>Follow-up questions go to the same {target.models.length} models.</span><button className="btn ghost sm" onClick={() => setTarget({ kind: "new" })}>Choose different models</button></>}
-          {target.kind === "new" && <><span>Your next question starts a new comparison. {smart ? "Collab will choose the models and show you its picks first." : "It uses the models chosen at the top."}</span>{cmpModels.length >= MIN_OK && <button className="btn ghost sm" onClick={() => setTarget({ kind: "same", models: cmpModels })}>Use the same models</button>}</>}
+          {target.kind === "same" && <><span>Follow-up questions go to the same {target.models.length} models.</span><button className="btn ghost sm" onClick={() => { setAvoid(cmpModels); setTarget({ kind: "new" }); }}>Choose different models</button></>}
+          {target.kind === "new" && <><span>Your next question starts a new comparison. {smart ? "Collab will choose the models and show you its picks first." : "It uses the models chosen at the top."}</span>{cmpModels.length >= MIN_OK && <button className="btn ghost sm" onClick={() => { setAvoid([]); setTarget({ kind: "same", models: cmpModels }); }}>Use the same models</button>}</>}
           {target.kind === "ask" && <><span>Where should your next question go?</span>
             {cmpModels.length >= MIN_OK && <button className="btn primary sm" onClick={() => setTarget({ kind: "same", models: cmpModels })}>The same {cmpModels.length} models</button>}
-            <button className="btn sm" onClick={() => setTarget({ kind: "new" })}>New models</button></>}
+            <button className="btn sm" onClick={() => { setAvoid(cmpModels); setTarget({ kind: "new" }); }}>New models</button></>}
         </div>
       )}
 
