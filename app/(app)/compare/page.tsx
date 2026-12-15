@@ -42,10 +42,11 @@ function CompareInner() {
   const [picking, setPicking] = useState(false);
   const [pickError, setPickError] = useState("");
   const [failedPrompt, setFailedPrompt] = useState("");
+  const [judgeOverride, setJudgeOverride] = useState("");
 
   const smart = settings.smartPick;
   const picked = smart ? smartModels : settings.compareModels;
-  const judge = settings.councilJudge || suggest("judge");
+  const judge = judgeOverride || settings.councilJudge || suggest("judge");
 
   useEffect(() => {
     if (!r.loaded || !settingsLoaded) return;
@@ -134,16 +135,20 @@ function CompareInner() {
   return (
     <div className="page">
       <PageHead title="Compare" sub="Send one prompt to up to four models and read the answers side by side.">
+        {settingsLoaded && models.length > 0 && (
+          <div className={smart ? "dimmed" : ""} title={smart ? "Used when Smart pick is off" : undefined}>
+            <ModelPicker value={settings.compareModels} onChange={v => update({ compareModels: v })} max={4} />
+          </div>
+        )}
         <button className="smart-toggle" onClick={() => update({ smartPick: !smart })} aria-pressed={smart}
           title="Collab reads your question and picks the cheapest models that suit it">
           <span className={`switch${smart ? " on" : ""}`}><span /></span> Smart pick
         </button>
-        {!smart && settingsLoaded && models.length > 0 && <ModelPicker value={settings.compareModels} onChange={v => update({ compareModels: v })} max={4} />}
       </PageHead>
 
       {smart && !proposal && (
         <div className="smart-note muted small">
-          Smart pick is on. Collab chooses the cheapest suitable models for each question and shows you its picks before anything runs.
+          Smart pick is on, so Collab chooses the cheapest suitable models for each question and shows you its picks before anything runs. Turn it off to use the models you chose above.
           {" "}Cost cap per comparison: {settings.maxCompareCost > 0 ? `$${settings.maxCompareCost.toFixed(2)}` : "none"} · <Link href="/settings#smart">change</Link>
         </div>
       )}
@@ -218,7 +223,10 @@ function CompareInner() {
           <div className="grow">
             <b>Not sure which answer to trust?</b>
             <div className="muted small">
-              {done.length < 2 ? "The council needs at least two finished answers." : <>A judge ({name(judge)}) scores each answer on correctness, practicality and logic without seeing model names, then picks the best. <Link href="/settings">Change judge</Link></>}
+              {done.length < 2 ? "The council needs at least two finished answers." : "A judge scores each answer on correctness, practicality and logic without seeing model names, then picks the best. You can choose a different judge below and ask again."}
+            </div>
+            <div style={{ marginTop: 8 }}>
+              <ModelPicker label="Judge" single value={judge ? [judge] : []} onChange={v => setJudgeOverride(v[0])} />
             </div>
           </div>
           <button className="btn primary" onClick={council} disabled={!canCouncil}>

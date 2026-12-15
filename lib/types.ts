@@ -33,7 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   councilJudge: "",
   routerModel: "",
   routes: {},
-  smartPick: false,
+  smartPick: true,
   maxCompareCost: 0.05
 };
 
