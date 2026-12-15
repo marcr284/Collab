@@ -206,3 +206,19 @@ textarea { resize: vertical; }
   .set-grid { grid-template-columns: 1fr; }
   .bubble-user { max-width: 90%; }
 }
+
+/* Smart pick + council on Compare */
+.smart-toggle { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 10px; padding: 6px 12px; font: inherit; font-weight: 500; cursor: pointer; }
+.smart-toggle:hover { background: var(--hover); }
+.smart-note { padding: 2px 2px 0; }
+.smart-note a { color: var(--brand); text-decoration: underline; }
+.proposal { background: var(--panel); border: 1.5px solid var(--brand); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.proposal-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; background: var(--brand-soft); color: var(--brand-ink); border-radius: 6px; padding: 1px 8px; }
+.pick-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.pick-row { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.pick-row:last-child { border-bottom: 0; }
+.proposal-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.council-bar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; background: var(--panel); border: 1px dashed var(--brand); border-radius: 14px; padding: 12px 16px; }
+.council-bar a, .verdict a { color: var(--brand); text-decoration: underline; }
+.verdict-key { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }

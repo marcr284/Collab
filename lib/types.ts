@@ -1,4 +1,4 @@
-export type Model = { id: string; name: string; context?: number; prompt: number; completion: number };
+export type Model = { id: string; name: string; context?: number; created?: number; prompt: number; completion: number };
 export type Role = "system" | "user" | "assistant";
 export type Msg = { role: Role; content: string };
 export type Mode = "chat" | "compare" | "council" | "auto-route";
@@ -20,6 +20,8 @@ export type Settings = {
   councilJudge: string;
   routerModel: string;
   routes: Partial<Record<RouteCategory, string>>;
+  smartPick: boolean;
+  maxCompareCost: number;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -30,7 +32,9 @@ export const DEFAULT_SETTINGS: Settings = {
   councilMembers: [],
   councilJudge: "",
   routerModel: "",
-  routes: {}
+  routes: {},
+  smartPick: false,
+  maxCompareCost: 0.05
 };
 
 export function isFree(m?: Model) {

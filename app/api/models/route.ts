@@ -11,7 +11,7 @@ export async function GET() {
   const models = (j.data || [])
     .filter((m: any) => (m.architecture?.output_modalities || ["text"]).includes("text"))
     .map((m: any) => ({
-      id: m.id, name: m.name, context: m.context_length,
+      id: m.id, name: m.name, context: m.context_length, created: m.created,
       prompt: parseFloat(m.pricing?.prompt) || 0, completion: parseFloat(m.pricing?.completion) || 0
     }))
     .sort((a: any, b: any) => a.name.localeCompare(b.name));

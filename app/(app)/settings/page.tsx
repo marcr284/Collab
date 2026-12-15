@@ -41,6 +41,20 @@ export default function SettingsPage() {
         </div>
       </section>
 
+      <section className="set-card" id="smart">
+        <h2>Smart pick (Compare)</h2>
+        <p className="muted small">When on, Compare chooses the cheapest suitable models for each question and shows you its picks before running.</p>
+        <label className="row-label">
+          <input type="checkbox" checked={settings.smartPick} onChange={e => update({ smartPick: e.target.checked })} />
+          Turn Smart pick on by default
+        </label>
+        <label className="field">Cost cap per comparison, in US dollars (0 = no cap)
+          <input type="number" min={0} max={20} step={0.01} value={settings.maxCompareCost}
+            onChange={e => update({ maxCompareCost: Math.min(20, Math.max(0, parseFloat(e.target.value) || 0)) })} style={{ maxWidth: 160 }} />
+        </label>
+        <p className="muted small">The cap guides which models are chosen, using estimated costs. It does not stop a run once you confirm it.</p>
+      </section>
+
       <section className="set-card" id="routes">
         <h2>Auto-route</h2>
         <p className="muted small">Which model handles each kind of prompt. Blank slots use a sensible default.</p>
