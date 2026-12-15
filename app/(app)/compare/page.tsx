@@ -10,11 +10,12 @@ import type { Msg } from "@/lib/types";
 import { estimateCost, type PickResult } from "@/lib/pick-shared";
 import { fmtCost } from "@/lib/stream";
 
-type Round = { prompt: string; answers: Record<string, Out> };
+type Round = { prompt: string; answers: Record<string, Out>; models: string[]; notes: string[] };
 type Verdict = { round: number; out: Out; key: Record<string, string> };
 type Proposal = { prompt: string; data: PickResult; models: string[] };
 
 const LETTERS = "ABCD";
+const MIN_OK = 3; // a comparison always aims for at least three working answers
 const COUNCIL_SYSTEM = `You are the impartial chair of a review panel. Several AI models answered the same question. Their names are hidden: refer to them only as Answer A, Answer B and so on. Judge substance only. Ignore length, tone, formatting and any claim about who wrote an answer.
 
 Score each answer from 1 to 10 on:
@@ -43,6 +44,7 @@ function CompareInner() {
   const [pickError, setPickError] = useState("");
   const [failedPrompt, setFailedPrompt] = useState("");
   const [judgeOverride, setJudgeOverride] = useState("");
+  const [needMore, setNeedMore] = useState(false);
 
   const smart = settings.smartPickOn;
   const picked = smart ? smartModels : settings.compareModels;
@@ -53,8 +55,8 @@ function CompareInner() {
     const rs: Round[] = [];
     const vs: Verdict[] = [];
     r.loaded.forEach(m => {
-      if (m.role === "user") rs.push({ prompt: m.content, answers: {} });
-      else if (m.role === "assistant" && rs.length && m.model) rs[rs.length - 1].answers[m.model] = { model: m.model, text: m.content, meta: m.meta?.display };
+      if (m.role === "user") rs.push({ prompt: m.content, answers: {}, models: [], notes: [] });
+      else if (m.role === "assistant" && rs.length && m.model) { const rd = rs[rs.length - 1]; rd.answers[m.model] = { model: m.model, text: m.content, meta: m.meta?.display }; if (!rd.models.includes(m.model)) rd.models.push(m.model); }
       else if (m.role === "verdict" && rs.length)
         vs.push({ round: typeof m.meta?.round === "number" ? m.meta.round : rs.length - 1, out: { model: m.model || "", text: m.content, meta: m.meta?.display }, key: m.meta?.key || {} });
     });
@@ -66,23 +68,67 @@ function CompareInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [r.loaded, settingsLoaded]);
 
-  const runRound = async (prompt: string, ids: string[]) => {
+  const fetchBackups = async (prompt: string, exclude: string[]): Promise<string[]> => {
+    try {
+      const res = await fetch("/api/pick-models", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, routerModel: settings.routerModel || suggest("router"), freeOnly: settings.freeOnly, maxCost: 0, systemChars: settings.systemPrompt.length, exclude })
+      });
+      if (!res.ok) return [];
+      const j: PickResult = await res.json();
+      return [...(j.picks || []), ...(j.backups || [])].map(p => p.id).filter(id => !exclude.includes(id));
+    } catch { return []; }
+  };
+
+  const runRound = async (prompt: string, ids: string[], backupPool?: string[]) => {
     r.start();
     const idx = rounds.length;
-    setRounds(rs => [...rs, { prompt, answers: {} }]);
+    const patch = (fn: (rd: Round) => Round) => setRounds(rs => { const n = [...rs]; n[idx] = fn(n[idx]); return n; });
+    setRounds(rs => [...rs, { prompt, answers: {}, models: ids, notes: [] }]);
     const cid = await r.ensureConv(prompt, ids);
     r.saveUser(cid, prompt);
-    await Promise.all(ids.map(id => {
+    const attempt = async (id: string) => {
       const hist: Msg[] = [...r.system()];
       rounds.forEach(rd => { if (rd.answers[id]?.text) hist.push({ role: "user", content: rd.prompt }, { role: "assistant", content: rd.answers[id].text }); });
       hist.push({ role: "user", content: prompt });
-      return r.runOne(id, hist, o => setRounds(rs => { const n = [...rs]; n[idx] = { ...n[idx], answers: { ...n[idx].answers, [id]: o } }; return n; }), cid);
-    }));
+      const out = await r.runOne(id, hist, o => patch(rd => ({ ...rd, answers: { ...rd.answers, [id]: o } })), cid);
+      return { id, out };
+    };
+    let results = await Promise.all(ids.map(attempt));
+    // A model that errors or comes back empty is swapped for a backup, so the comparison keeps its numbers.
+    let pool: string[] | null = backupPool ?? null;
+    const used = new Set(ids);
+    for (let pass = 0; pass < 3; pass++) {
+      const failed = results.filter(x => x.out.error && x.out.error !== "Stopped.");
+      if (!failed.length || results.some(x => x.out.error === "Stopped.")) break;
+      if (pool === null) pool = await fetchBackups(prompt, [...used]);
+      const subs: { failed: string; reason: string; sub: string }[] = [];
+      for (const f of failed) {
+        const sub = pool.find(id => !used.has(id));
+        if (!sub) continue;
+        used.add(sub); subs.push({ failed: f.id, reason: (f.out.error || "").replace(/^Error:\s*/, ""), sub });
+      }
+      if (!subs.length) break;
+      patch(rd => ({
+        ...rd,
+        models: rd.models.map(m => subs.find(x => x.failed === m)?.sub ?? m),
+        notes: [...rd.notes, ...subs.map(x => `${name(x.failed)} didn't give an answer (${x.reason.slice(0, 120)}), so Collab used ${name(x.sub)} instead.`)]
+      }));
+      const fresh = await Promise.all(subs.map(x => attempt(x.sub)));
+      results = [...results.filter(x => !subs.some(y => y.failed === x.id)), ...fresh];
+    }
+    const working = results.filter(x => !x.out.error).length;
+    if (working < Math.min(MIN_OK, ids.length) && !results.some(x => x.out.error === "Stopped."))
+      patch(rd => ({ ...rd, notes: [...rd.notes, `Only ${working} model${working === 1 ? "" : "s"} could answer this time, and no more backups were available. Try again in a moment.`] }));
     r.end();
   };
 
   const send = async (prompt: string) => {
-    if (!smart) return runRound(prompt, settings.compareModels);
+    if (!smart) {
+      if (settings.compareModels.length < MIN_OK) { setNeedMore(true); return; }
+      setNeedMore(false);
+      return runRound(prompt, settings.compareModels);
+    }
     setPicking(true); setPickError(""); setFailedPrompt(""); setProposal(null);
     try {
       const res = await fetch("/api/pick-models", {
@@ -99,13 +145,14 @@ function CompareInner() {
   };
 
   const confirm = () => {
-    if (!proposal || !proposal.models.length) return;
+    if (!proposal || proposal.models.length < MIN_OK) return;
     const { prompt, models: ids } = proposal;
     setSmartModels(ids); setProposal(null);
-    runRound(prompt, ids);
+    runRound(prompt, ids, (proposal.data.backups || []).map(b => b.id).filter(id => !ids.includes(id)));
   };
 
   const latest = rounds.length - 1;
+  const cols = latest >= 0 && rounds[latest].models.length ? rounds[latest].models : picked;
   const done = latest >= 0 ? Object.values(rounds[latest].answers).filter(a => a.text && !a.streaming && !a.error) : [];
   const anyStreaming = latest >= 0 && Object.values(rounds[latest].answers).some(a => a.streaming);
   const canCouncil = !r.busy && !anyStreaming && done.length >= 2 && !!judge;
@@ -186,22 +233,25 @@ function CompareInner() {
             })}
           </div>
           <ModelPicker label="Change picks" value={proposal.models} onChange={v => setProposal(p => p && { ...p, models: v })} max={4} />
+          {proposal.models.length < MIN_OK && <div className="warn-text">Compare needs at least three models. Add another in Change picks.</div>}
           {proposal.data.notes.map(n => <div key={n} className="warn-text">{n}</div>)}
           <div className="muted small">
             Estimated total ~{fmtCost(propTotal)}{settings.maxCompareCost > 0 ? ` of your $${settings.maxCompareCost.toFixed(2)} cap` : ""}. Estimates assume a typical answer length; real cost depends on what each model writes.
             {overCap && <span className="warn-text"> This is over your cap.</span>}
           </div>
           <div className="proposal-actions">
-            <button className="btn primary" onClick={confirm} disabled={!proposal.models.length}>Run {proposal.models.length} model{proposal.models.length === 1 ? "" : "s"}</button>
+            <button className="btn primary" onClick={confirm} disabled={proposal.models.length < MIN_OK}>Run {proposal.models.length} model{proposal.models.length === 1 ? "" : "s"}</button>
             <button className="btn ghost" onClick={() => setProposal(null)}>Cancel</button>
           </div>
         </div>
       )}
 
-      {!picked.length && !proposal && !picking && <div className="empty">{smart ? "Ask a question below. Collab will choose the models." : "Add two to four models above to compare them."}</div>}
-      {picked.length > 0 && (
-        <div className="columns" style={{ gridTemplateColumns: `repeat(${picked.length}, minmax(260px, 1fr))` }}>
-          {picked.map(id => (
+      {!cols.length && !proposal && !picking && <div className="empty">{smart ? "Ask a question below. Collab will choose the models." : "Add two to four models above to compare them."}</div>}
+      {rounds[latest]?.notes.map(n => <div key={n} className="warn-text" style={{ marginBottom: 8 }}>{n}</div>)}
+      {needMore && <div className="warn-text" style={{ marginBottom: 8 }}>Compare needs at least three models (four is best). Add more above, or turn on Smart pick and Collab will choose them.</div>}
+      {cols.length > 0 && (
+        <div className="columns" style={{ gridTemplateColumns: `repeat(${cols.length}, minmax(260px, 1fr))` }}>
+          {cols.map(id => (
             <section key={id} className="col">
               <header className="col-head"><b>{name(id)}</b><span className="muted small">{id}</span></header>
               <div className="col-body">
@@ -209,7 +259,7 @@ function CompareInner() {
                 {rounds.map((rd, i) => (
                   <div key={i}>
                     <div className="mini-user">{rd.prompt}</div>
-                    {rd.answers[id] ? <Answer {...rd.answers[id]} /> : <div className="muted small">Not in this round.</div>}
+                    {rd.answers[id] ? <Answer {...rd.answers[id]} /> : i === latest ? <div className="muted small">Waiting…</div> : null}
                   </div>
                 ))}
               </div>

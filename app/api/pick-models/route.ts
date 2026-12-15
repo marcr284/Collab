@@ -15,6 +15,8 @@ export async function POST(req: Request) {
   const freeOnly = b.freeOnly === true;
   const cap = Math.min(Math.max(Number(b.maxCost) || 0, 0), 20);
   const systemChars = Math.min(Math.max(Number(b.systemChars) || 0, 0), 50000);
+  const exclude: string[] = Array.isArray(b.exclude) ? b.exclude.filter((x: any) => typeof x === "string").slice(0, 20) : [];
+  const count = Number.isFinite(Number(b.count)) && Number(b.count) > 0 ? Math.min(Number(b.count), 4) : undefined;
   const routerModel = typeof b.routerModel === "string" ? b.routerModel : undefined;
 
   const r = await fetch("https://openrouter.ai/api/v1/models", { next: { revalidate: 3600 } });
@@ -25,7 +27,7 @@ export async function POST(req: Request) {
     .map((m: any) => ({ id: m.id, name: m.name, context: m.context_length, created: m.created, prompt: parseFloat(m.pricing?.prompt) || 0, completion: parseFloat(m.pricing?.completion) || 0 }));
 
   const c = await classify(prompt, routerModel, process.env.OPENROUTER_API_KEY);
-  const sel = selectModels({ models, category: c.category, difficulty: c.difficulty, freeOnly, cap, promptChars: prompt.length, systemChars });
-  const out: PickResult = { category: c.category, difficulty: c.difficulty, reason: c.reason, method: c.method, picks: sel.picks, estTotal: sel.estTotal, cap, notes: sel.notes };
+  const sel = selectModels({ models, category: c.category, difficulty: c.difficulty, freeOnly, cap, promptChars: prompt.length, systemChars, exclude, count });
+  const out: PickResult = { category: c.category, difficulty: c.difficulty, reason: c.reason, method: c.method, picks: sel.picks, backups: sel.backups, estTotal: sel.estTotal, cap, notes: sel.notes };
   return NextResponse.json(out);
 }

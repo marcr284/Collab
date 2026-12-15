@@ -45,6 +45,7 @@ export function useRun(mode: Mode) {
     onUpdate({ model, text: "", streaming: true, extra });
     try {
       const { text, usage } = await streamChat(model, messages, full => onUpdate({ model, text: full, streaming: true, extra }), ctrl.signal);
+      if (!text.trim()) throw new Error("The model returned an empty answer.");
       const cost = costOf(ctx.byId(model), usage); ctx.addCost(cost);
       const secs = ((performance.now() - t0) / 1000).toFixed(1);
       const meta = `${secs}s · ${usage?.prompt_tokens ?? "?"} in / ${usage?.completion_tokens ?? "?"} out · ${fmtCost(cost)}`;

@@ -77,15 +77,20 @@ function build(slots: Tier[], cands: Cand[], cat: RouteCategory): (Cand | undefi
   return chosen;
 }
 
+/** A comparison always has at least this many models (four when the catalog and the cap allow). */
+export const MIN_MODELS = 3;
+
 export function selectModels(opts: {
   models: Model[]; category: RouteCategory; difficulty: Difficulty; freeOnly: boolean; cap: number;
-  promptChars: number; systemChars: number; now?: number;
-}): { picks: PickItem[]; estTotal: number; notes: string[] } {
+  promptChars: number; systemChars: number; now?: number; exclude?: string[]; count?: number;
+}): { picks: PickItem[]; backups: PickItem[]; estTotal: number; notes: string[] } {
   const { models, category, difficulty, freeOnly, cap, promptChars, systemChars } = opts;
-  const cands = candidates(models, freeOnly, opts.now ?? Date.now(), promptChars, systemChars, difficulty);
+  const skip = new Set(opts.exclude || []);
+  const cands = candidates(models, freeOnly, opts.now ?? Date.now(), promptChars, systemChars, difficulty).filter(c => !skip.has(c.id));
   let slots: Tier[] = freeOnly
-    ? (difficulty === "simple" ? ["free", "free"] : ["free", "free", "free"])
-    : difficulty === "simple" ? ["budget", "budget"] : difficulty === "moderate" ? ["budget", "mid", "mid"] : ["top", "top", "mid"];
+    ? ["free", "free", "free", "free"]
+    : difficulty === "simple" ? ["budget", "budget", "budget", "budget"] : difficulty === "moderate" ? ["budget", "budget", "mid", "mid"] : ["top", "top", "mid", "mid"];
+  if (opts.count) slots = slots.slice(0, Math.max(1, opts.count));
   const notes: string[] = [];
   let built = build(slots, cands, category);
   const total = (b: (Cand | undefined)[]) => b.reduce((s, c) => s + (c?.est || 0), 0);
@@ -95,7 +100,7 @@ export function selectModels(opts: {
     while (total(built) > cap) {
       const idx = built.map((c, i) => ({ i, e: c?.est || 0 })).sort((a, b) => b.e - a.e).find(x => LOWER[slots[x.i]])?.i;
       if (idx !== undefined) slots = slots.map((t, i) => (i === idx ? LOWER[t]! : t));
-      else if (slots.length > 2) slots = slots.slice(0, -1);
+      else if (slots.length > MIN_MODELS) slots = slots.slice(0, -1);
       else break;
       trimmed = true;
       built = build(slots, cands, category);
@@ -113,6 +118,13 @@ export function selectModels(opts: {
     };
   });
   if (!picks.length) notes.push("No suitable models were found in the catalog.");
-  else if (picks.length < 2) notes.push("Only one suitable model was found.");
-  return { picks, estTotal: total(built), notes };
+  else if (picks.length < MIN_MODELS && !opts.count) notes.push(`Only ${picks.length} suitable model${picks.length === 1 ? " was" : "s were"} found.`);
+
+  // Reserve models that can step in if a pick fails or comes back empty: unused labs first, then cheapest.
+  const usedIds = new Set(picks.map(p => p.id)), usedLabs = new Set(built.filter(Boolean).map(c => c!.lab));
+  const backups: PickItem[] = cands.filter(c => !usedIds.has(c.id))
+    .sort((a, b) => Number(usedLabs.has(a.lab)) - Number(usedLabs.has(b.lab)) || (a.tier === "free" ? (b.created || 0) - (a.created || 0) : a.est - b.est))
+    .slice(0, 8)
+    .map(c => ({ id: c.id, name: c.name, tier: c.tier, estCost: c.est, why: `Backup from ${LAB_NAME[c.lab] || c.lab}.` }));
+  return { picks, backups, estTotal: total(built), notes };
 }

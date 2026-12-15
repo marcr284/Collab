@@ -15,7 +15,7 @@ export async function streamChat(
   });
   if (!res.ok || !res.body) {
     let msg = `Error ${res.status}`;
-    try { const j = await res.json(); msg = j.error || msg; } catch {}
+    try { const j = await res.json(); msg = (typeof j.error === "string" ? j.error : j.error?.message) || msg; } catch {}
     throw new Error(msg);
   }
   const reader = res.body.getReader();

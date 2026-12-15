@@ -18,6 +18,7 @@ export type PickResult = {
   reason: string;
   method: "model" | "rules";
   picks: PickItem[];
+  backups: PickItem[];
   estTotal: number;
   cap: number;
   notes: string[];
