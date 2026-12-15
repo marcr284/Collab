@@ -56,8 +56,8 @@ export default function SettingsPage() {
           Turn Smart pick on by default
         </label>
         <label className="field">Cost cap per comparison, in US dollars (0 = no cap)
-          <input type="number" min={0} max={20} step={0.01} value={settings.maxCompareCost}
-            onChange={e => update({ maxCompareCost: Math.min(20, Math.max(0, parseFloat(e.target.value) || 0)) })} style={{ maxWidth: 160 }} />
+          <input type="number" min={0} max={20} step={0.01} value={settings.compareCostCap}
+            onChange={e => update({ compareCostCap: Math.min(20, Math.max(0, parseFloat(e.target.value) || 0)) })} style={{ maxWidth: 160 }} />
         </label>
         <p className="muted small">The cap guides which models are chosen, using estimated costs. It does not stop a run once you confirm it.</p>
       </section>

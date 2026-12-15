@@ -1,6 +1,7 @@
 "use client";
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { touchConversation } from "@/lib/db";
 import { useRun, type Out } from "@/lib/useRun";
 import ModelPicker from "@/components/ModelPicker";
 import Composer from "@/components/Composer";
@@ -60,6 +61,13 @@ function CompareInner() {
       else if (m.role === "verdict" && rs.length)
         vs.push({ round: typeof m.meta?.round === "number" ? m.meta.round : rs.length - 1, out: { model: m.model || "", text: m.content, meta: m.meta?.display }, key: m.meta?.key || {} });
     });
+    // A refresh mid-run leaves a saved question with few or no answers; bring back the models it was sent to.
+    if (rs.length && r.convModels.length) {
+      const last = rs[rs.length - 1];
+      const answered = Object.keys(last.answers);
+      // Show the models that answered; if too few did, add back the ones this question was sent to so they can be re-run.
+      last.models = answered.length >= 3 ? answered.slice(0, 4) : Array.from(new Set([...answered, ...r.convModels])).slice(0, 4);
+    }
     setRounds(rs); setVerdicts(vs);
     if (rs.length) {
       const ms = Object.keys(rs[rs.length - 1].answers).slice(0, 4);
@@ -80,16 +88,21 @@ function CompareInner() {
     } catch { return []; }
   };
 
-  const runRound = async (prompt: string, ids: string[], backupPool?: string[]) => {
+  const runRound = async (prompt: string, ids: string[], backupPool?: string[], resumeIdx?: number) => {
     r.start();
-    const idx = rounds.length;
+    const resuming = resumeIdx !== undefined;
+    const idx = resuming ? resumeIdx! : rounds.length;
     const patch = (fn: (rd: Round) => Round) => setRounds(rs => { const n = [...rs]; n[idx] = fn(n[idx]); return n; });
-    setRounds(rs => [...rs, { prompt, answers: {}, models: ids, notes: [] }]);
-    const cid = await r.ensureConv(prompt, ids);
-    r.saveUser(cid, prompt);
+    let cid: string | null;
+    if (resuming) cid = r.convId;
+    else {
+      setRounds(rs => [...rs, { prompt, answers: {}, models: ids, notes: [] }]);
+      cid = await r.ensureConv(prompt, ids);
+      r.saveUser(cid, prompt);
+    }
     const attempt = async (id: string) => {
       const hist: Msg[] = [...r.system()];
-      rounds.forEach(rd => { if (rd.answers[id]?.text) hist.push({ role: "user", content: rd.prompt }, { role: "assistant", content: rd.answers[id].text }); });
+      rounds.slice(0, idx).forEach(rd => { if (rd.answers[id]?.text) hist.push({ role: "user", content: rd.prompt }, { role: "assistant", content: rd.answers[id].text }); });
       hist.push({ role: "user", content: prompt });
       const out = await r.runOne(id, hist, o => patch(rd => ({ ...rd, answers: { ...rd.answers, [id]: o } })), cid);
       return { id, out };
@@ -120,7 +133,15 @@ function CompareInner() {
     const working = results.filter(x => !x.out.error).length;
     if (working < Math.min(MIN_OK, ids.length) && !results.some(x => x.out.error === "Stopped."))
       patch(rd => ({ ...rd, notes: [...rd.notes, `Only ${working} model${working === 1 ? "" : "s"} could answer this time, and no more backups were available. Try again in a moment.`] }));
+    if (cid && !resuming) { const okIds = results.filter(x => !x.out.error).map(x => x.id); if (okIds.length) touchConversation(cid, okIds.slice(0, 4)); }
     r.end();
+  };
+
+  const resume = () => {
+    if (latest < 0) return;
+    const rd = rounds[latest];
+    const missing = rd.models.filter(id => !rd.answers[id]?.text);
+    if (missing.length) runRound(rd.prompt, missing, undefined, latest);
   };
 
   const send = async (prompt: string) => {
@@ -133,7 +154,7 @@ function CompareInner() {
     try {
       const res = await fetch("/api/pick-models", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, routerModel: settings.routerModel || suggest("router"), freeOnly: settings.freeOnly, maxCost: settings.maxCompareCost, systemChars: settings.systemPrompt.length })
+        body: JSON.stringify({ prompt, routerModel: settings.routerModel || suggest("router"), freeOnly: settings.freeOnly, maxCost: settings.compareCostCap, systemChars: settings.systemPrompt.length })
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || `Error ${res.status}`);
@@ -153,6 +174,7 @@ function CompareInner() {
 
   const latest = rounds.length - 1;
   const cols = latest >= 0 && rounds[latest].models.length ? rounds[latest].models : picked;
+  const interrupted = latest >= 0 && !r.busy && !picking && rounds[latest].models.some(id => !rounds[latest].answers[id]);
   const done = latest >= 0 ? Object.values(rounds[latest].answers).filter(a => a.text && !a.streaming && !a.error) : [];
   const anyStreaming = latest >= 0 && Object.values(rounds[latest].answers).some(a => a.streaming);
   const canCouncil = !r.busy && !anyStreaming && done.length >= 2 && !!judge;
@@ -177,7 +199,7 @@ function CompareInner() {
 
   const estFor = (id: string) => { const m = byId(id); return m && proposal ? estimateCost(m, proposal.prompt.length, settings.systemPrompt.length, proposal.data.difficulty) : 0; };
   const propTotal = proposal ? proposal.models.reduce((s, id) => s + estFor(id), 0) : 0;
-  const overCap = !!proposal && settings.maxCompareCost > 0 && propTotal > settings.maxCompareCost;
+  const overCap = !!proposal && settings.compareCostCap > 0 && propTotal > settings.compareCostCap;
 
   return (
     <div className="page">
@@ -196,7 +218,7 @@ function CompareInner() {
       {smart && !proposal && (
         <div className="smart-note muted small">
           Smart pick is on, so Collab chooses the cheapest suitable models for each question and shows you its picks before anything runs. Turn it off to use the models you chose above.
-          {" "}Cost cap per comparison: {settings.maxCompareCost > 0 ? `$${settings.maxCompareCost.toFixed(2)}` : "none"} · <Link href="/settings#smart">change</Link>
+          {" "}Cost cap per comparison: {settings.compareCostCap > 0 ? `$${settings.compareCostCap.toFixed(2)}` : "none"} · <Link href="/settings#smart">change</Link>
         </div>
       )}
 
@@ -236,7 +258,7 @@ function CompareInner() {
           {proposal.models.length < MIN_OK && <div className="warn-text">Compare needs at least three models. Add another in Change picks.</div>}
           {proposal.data.notes.map(n => <div key={n} className="warn-text">{n}</div>)}
           <div className="muted small">
-            Estimated total ~{fmtCost(propTotal)}{settings.maxCompareCost > 0 ? ` of your $${settings.maxCompareCost.toFixed(2)} cap` : ""}. Estimates assume a typical answer length; real cost depends on what each model writes.
+            Estimated total ~{fmtCost(propTotal)}{settings.compareCostCap > 0 ? ` of your $${settings.compareCostCap.toFixed(2)} cap` : ""}. Estimates assume a typical answer length; real cost depends on what each model writes.
             {overCap && <span className="warn-text"> This is over your cap.</span>}
           </div>
           <div className="proposal-actions">
@@ -248,6 +270,12 @@ function CompareInner() {
 
       {!cols.length && !proposal && !picking && <div className="empty">{smart ? "Ask a question below. Collab will choose the models." : "Add two to four models above to compare them."}</div>}
       {rounds[latest]?.notes.map(n => <div key={n} className="warn-text" style={{ marginBottom: 8 }}>{n}</div>)}
+      {interrupted && (
+        <div className="proposal">
+          <div className="warn-text">This question didn't finish. Leaving or refreshing the page stops the models that were still writing.</div>
+          <div className="proposal-actions"><button className="btn primary" onClick={resume}>Run the missing models</button></div>
+        </div>
+      )}
       {needMore && <div className="warn-text" style={{ marginBottom: 8 }}>Compare needs at least three models (four is best). Add more above, or turn on Smart pick and Collab will choose them.</div>}
       {cols.length > 0 && (
         <div className="columns" style={{ gridTemplateColumns: `repeat(${cols.length}, minmax(260px, 1fr))` }}>
@@ -259,7 +287,7 @@ function CompareInner() {
                 {rounds.map((rd, i) => (
                   <div key={i}>
                     <div className="mini-user">{rd.prompt}</div>
-                    {rd.answers[id] ? <Answer {...rd.answers[id]} /> : i === latest ? <div className="muted small">Waiting…</div> : null}
+                    {rd.answers[id] ? <Answer {...rd.answers[id]} /> : i === latest ? <div className="muted small">{r.busy ? "Waiting…" : "Didn't finish."}</div> : null}
                   </div>
                 ))}
               </div>

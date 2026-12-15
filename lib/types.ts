@@ -21,7 +21,7 @@ export type Settings = {
   routerModel: string;
   routes: Partial<Record<RouteCategory, string>>;
   smartPickOn: boolean;
-  maxCompareCost: number;
+  compareCostCap: number;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -34,7 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
   routerModel: "",
   routes: {},
   smartPickOn: true,
-  maxCompareCost: 0.05
+  compareCostCap: 0.1
 };
 
 export function isFree(m?: Model) {

@@ -15,14 +15,15 @@ export function useRun(mode: Mode) {
   const [convId, setConvId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState<MessageRow[] | null>(null);
+  const [convModels, setConvModels] = useState<string[]>([]);
   const ctrls = useRef<AbortController[]>([]);
 
   const cParam = params.get("c");
   const newParam = params.get("new");
   useEffect(() => {
     if (cParam) {
-      getConversation(cParam).then(({ conv, msgs }) => { if (conv && conv.mode === mode) { setConvId(conv.id); setLoaded(msgs); } });
-    } else { setConvId(null); setLoaded([]); }
+      getConversation(cParam).then(({ conv, msgs }) => { if (conv && conv.mode === mode) { setConvId(conv.id); setConvModels(conv.models || []); setLoaded(msgs); } });
+    } else { setConvId(null); setConvModels([]); setLoaded([]); }
   }, [cParam, newParam, mode]);
 
   const ensureConv = useCallback(async (title: string, models: string[]) => {
@@ -64,5 +65,5 @@ export function useRun(mode: Mode) {
   const start = () => { ctrls.current = []; setBusy(true); };
   const end = () => { setBusy(false); ctx.refreshRecent(); };
 
-  return { ctx, convId, loaded, busy, start, end, stop, ensureConv, runOne, saveUser, system };
+  return { ctx, convId, convModels, loaded, busy, start, end, stop, ensureConv, runOne, saveUser, system };
 }
