@@ -2,6 +2,7 @@
 import { useCollab } from "@/lib/store";
 import ModelPicker from "@/components/ModelPicker";
 import PageHead from "@/components/Page";
+import ThemeSwitch from "@/components/ThemeSwitch";
 import { ROUTE_CATEGORIES } from "@/lib/types";
 
 export default function SettingsPage() {
@@ -18,6 +19,12 @@ export default function SettingsPage() {
           ? <p>Set on the server (ending <code>{status.keyHint}</code>). It never reaches your browser.{left != null && <> Credit left: <b>${left.toFixed(2)}</b>.</>}</p>
           : <p className="warn-text">Not set. In Vercel, open the Collab project → Settings → Environment Variables, add <code>OPENROUTER_API_KEY</code>, then redeploy.</p>}
         <p className="muted small">To change the key, update it in Vercel and redeploy. Collab never stores it in the database.</p>
+      </section>
+
+      <section className="set-card">
+        <h2>Appearance</h2>
+        <p className="muted small">Light, dark, or follow your device. This is remembered on this browser.</p>
+        <div><ThemeSwitch /></div>
       </section>
 
       <section className="set-card">

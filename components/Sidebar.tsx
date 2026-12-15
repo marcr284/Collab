@@ -6,6 +6,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { fmtCost } from "@/lib/stream";
 import Logo from "./Logo";
 import Icon from "./Icon";
+import ThemeSwitch from "./ThemeSwitch";
 
 const NAV = [
   { href: "/", label: "Home", icon: "home" },
@@ -64,6 +65,7 @@ export default function Sidebar({ open, onClose }: { open: boolean; onClose: () 
 
       <div className="sb-bottom">
         <Link href="/settings" onClick={onClose} className={`sb-link${active("/settings") ? " active" : ""}`}><Icon name="gear" /> <span>Settings</span></Link>
+        <ThemeSwitch compact />
         <div className="user-card">
           <span className="avatar">{initial}</span>
           <span className="uc-text"><b>Marc</b><small>{status?.email || ""}</small></span>
