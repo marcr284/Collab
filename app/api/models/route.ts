@@ -10,6 +10,8 @@ export async function GET() {
   const j = await r.json();
   const models = (j.data || [])
     .filter((m: any) => (m.architecture?.output_modalities || ["text"]).includes("text"))
+    // Batch endpoints only accept batch jobs, so they can never answer a chat.
+    .filter((m: any) => !/:batch\b/i.test(m.id) && !/\(batch\)/i.test(m.name || ""))
     .map((m: any) => ({
       id: m.id, name: m.name, context: m.context_length, created: m.created,
       prompt: parseFloat(m.pricing?.prompt) || 0, completion: parseFloat(m.pricing?.completion) || 0

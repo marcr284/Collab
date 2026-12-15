@@ -19,7 +19,7 @@ const LAB_PREF: Record<RouteCategory, string[]> = {
   quick: ["google", "openai", "deepseek", "meta-llama", "mistralai", "qwen"]
 };
 const CAT_LABEL: Record<RouteCategory, string> = { coding: "coding", writing: "writing", reasoning: "analysis", creative: "creative work", quick: "quick answers" };
-const SKIP = /(image|audio|tts|embed|moderat|search|online|preview|-exp|beta|:nitro|:floor|:thinking|:extended|guard)/i;
+const SKIP = /(batch|image|audio|tts|embed|moderat|search|online|preview|-exp|beta|:nitro|:floor|:thinking|:extended|guard)/i;
 const TIER_NAME: Record<Tier, string> = { free: "Free", budget: "Budget", mid: "Mid-range", top: "Top-tier" };
 const FALLBACK: Record<Tier, Tier[]> = { free: ["free"], budget: ["budget", "mid", "top"], mid: ["mid", "budget", "top"], top: ["top", "mid", "budget"] };
 const LOWER: Partial<Record<Tier, Tier>> = { top: "mid", mid: "budget" };
@@ -31,7 +31,9 @@ function candidates(models: Model[], freeOnly: boolean, now: number, promptChars
   const make = (maxAgeDays: number) => {
     const out: Cand[] = [];
     for (const m of models) {
-      if (SKIP.test(m.id) || (m.context || 0) < 32000) continue;
+      if (SKIP.test(m.id) || /batch/i.test(m.name) || (m.context || 0) < 32000) continue;
+      // Variants such as ":batch", ":tee" or ":thinking" are separate endpoints and often can't be used for a normal chat. Only ":free" is allowed, and only in free mode.
+      if (m.id.includes(":") && !(freeOnly && m.id.endsWith(":free"))) continue;
       const lab = m.id.split("/")[0];
       const free = isFree(m);
       if (m.created && now / 1000 - m.created > maxAgeDays * day) continue;
