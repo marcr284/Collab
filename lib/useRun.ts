@@ -60,7 +60,7 @@ export function useRun(mode: Mode) {
     }
   }, [ctx]);
 
-  const saveUser = (cid: string | null, text: string) => { if (cid) addMessage({ conversation_id: cid, role: "user", content: text }); };
+  const saveUser = (cid: string | null, text: string, meta?: any) => { if (cid) addMessage({ conversation_id: cid, role: "user", content: text, ...(meta ? { meta } : {}) }); };
   const stop = () => { ctrls.current.forEach(c => c.abort()); ctrls.current = []; };
   const start = () => { ctrls.current = []; setBusy(true); };
   const end = () => { setBusy(false); ctx.refreshRecent(); };

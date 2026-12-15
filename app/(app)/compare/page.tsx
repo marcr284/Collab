@@ -1,7 +1,7 @@
 "use client";
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { touchConversation } from "@/lib/db";
+import { touchConversation, addMessage } from "@/lib/db";
 import { useRun, type Out } from "@/lib/useRun";
 import ModelPicker from "@/components/ModelPicker";
 import Composer from "@/components/Composer";
@@ -11,7 +11,9 @@ import type { Msg } from "@/lib/types";
 import { estimateCost, type PickResult } from "@/lib/pick-shared";
 import { fmtCost } from "@/lib/stream";
 
-type Round = { prompt: string; answers: Record<string, Out>; models: string[]; notes: string[] };
+type Round = { prompt: string; answers: Record<string, Out>; models: string[]; notes: string[]; solo?: boolean };
+/** Where the next question goes: a council winner alone, the same models again, a fresh pick, or "ask" while the user decides. */
+type Target = { kind: "new" } | { kind: "same"; models: string[] } | { kind: "winner"; model: string } | { kind: "ask" };
 type Verdict = { round: number; out: Out; key: Record<string, string> };
 type Proposal = { prompt: string; data: PickResult; models: string[] };
 
@@ -24,7 +26,8 @@ Score each answer from 1 to 10 on:
 - Practicality: can the person act on it as written, with realistic effort and cost?
 - Logic: is the reasoning sound and consistent?
 
-Reply in markdown with exactly these sections:
+Start your reply with one line in exactly this form, where X is the letter of the best answer: WINNER: X
+Then reply in markdown with exactly these sections:
 ## Scores
 A table with columns: Answer | Correctness | Practicality | Logic | Total
 ## Winner
@@ -46,6 +49,7 @@ function CompareInner() {
   const [failedPrompt, setFailedPrompt] = useState("");
   const [judgeOverride, setJudgeOverride] = useState("");
   const [needMore, setNeedMore] = useState(false);
+  const [target, setTarget] = useState<Target>({ kind: "new" });
 
   const smart = settings.smartPickOn;
   const picked = smart ? smartModels : settings.compareModels;
@@ -55,22 +59,31 @@ function CompareInner() {
     if (!r.loaded || !settingsLoaded) return;
     const rs: Round[] = [];
     const vs: Verdict[] = [];
+    let winner: string | null = null;
     r.loaded.forEach(m => {
-      if (m.role === "user") rs.push({ prompt: m.content, answers: {}, models: [], notes: [] });
+      if (m.role === "user") {
+        const solo = !!m.meta?.solo;
+        if (!solo) winner = null;
+        rs.push({ prompt: m.content, answers: {}, models: solo && winner ? [winner] : [], notes: [], solo });
+      }
       else if (m.role === "assistant" && rs.length && m.model) { const rd = rs[rs.length - 1]; rd.answers[m.model] = { model: m.model, text: m.content, meta: m.meta?.display }; if (!rd.models.includes(m.model)) rd.models.push(m.model); }
+      else if (m.role === "verdict" && m.meta?.accepted) winner = m.model || null;
       else if (m.role === "verdict" && rs.length)
         vs.push({ round: typeof m.meta?.round === "number" ? m.meta.round : rs.length - 1, out: { model: m.model || "", text: m.content, meta: m.meta?.display }, key: m.meta?.key || {} });
     });
     // A refresh mid-run leaves a saved question with few or no answers; bring back the models it was sent to.
-    if (rs.length && r.convModels.length) {
-      const last = rs[rs.length - 1];
-      const answered = Object.keys(last.answers);
+    const lastRd = rs[rs.length - 1];
+    if (lastRd && !lastRd.solo) {
+      const answered = Object.keys(lastRd.answers);
       // Show the models that answered; if too few did, add back the ones this question was sent to so they can be re-run.
-      last.models = answered.length >= 3 ? answered.slice(0, 4) : Array.from(new Set([...answered, ...r.convModels])).slice(0, 4);
+      lastRd.models = answered.length >= 3 ? answered.slice(0, 4) : Array.from(new Set([...answered, ...r.convModels])).slice(0, 4);
     }
     setRounds(rs); setVerdicts(vs);
-    if (rs.length) {
-      const ms = Object.keys(rs[rs.length - 1].answers).slice(0, 4);
+    let cmp = -1; rs.forEach((rd, i) => { if (!rd.solo) cmp = i; });
+    if (winner) setTarget({ kind: "winner", model: winner });
+    else if (cmp >= 0 && rs[cmp].models.length >= MIN_OK) setTarget({ kind: "same", models: rs[cmp].models });
+    if (cmp >= 0) {
+      const ms = Object.keys(rs[cmp].answers).slice(0, 4);
       if (ms.length) { if (smart) setSmartModels(ms); else update({ compareModels: ms }); }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,17 +101,18 @@ function CompareInner() {
     } catch { return []; }
   };
 
-  const runRound = async (prompt: string, ids: string[], backupPool?: string[], resumeIdx?: number) => {
+  const runRound = async (prompt: string, ids: string[], backupPool?: string[], resumeIdx?: number, soloRun = false) => {
     r.start();
     const resuming = resumeIdx !== undefined;
+    const sol = resuming ? !!rounds[resumeIdx!]?.solo : soloRun;
     const idx = resuming ? resumeIdx! : rounds.length;
     const patch = (fn: (rd: Round) => Round) => setRounds(rs => { const n = [...rs]; n[idx] = fn(n[idx]); return n; });
     let cid: string | null;
     if (resuming) cid = r.convId;
     else {
-      setRounds(rs => [...rs, { prompt, answers: {}, models: ids, notes: [] }]);
+      setRounds(rs => [...rs, { prompt, answers: {}, models: ids, notes: [], solo: sol }]);
       cid = await r.ensureConv(prompt, ids);
-      r.saveUser(cid, prompt);
+      r.saveUser(cid, prompt, sol ? { solo: true } : undefined);
     }
     const attempt = async (id: string) => {
       const hist: Msg[] = [...r.system()];
@@ -111,7 +125,7 @@ function CompareInner() {
     // A model that errors or comes back empty is swapped for a backup, so the comparison keeps its numbers.
     let pool: string[] | null = backupPool ?? null;
     const used = new Set(ids);
-    for (let pass = 0; pass < 3; pass++) {
+    for (let pass = 0; pass < (sol ? 0 : 3); pass++) {
       const failed = results.filter(x => x.out.error && x.out.error !== "Stopped.");
       if (!failed.length || results.some(x => x.out.error === "Stopped.")) break;
       if (pool === null) pool = await fetchBackups(prompt, [...used]);
@@ -131,9 +145,12 @@ function CompareInner() {
       results = [...results.filter(x => !subs.some(y => y.failed === x.id)), ...fresh];
     }
     const working = results.filter(x => !x.out.error).length;
-    if (working < Math.min(MIN_OK, ids.length) && !results.some(x => x.out.error === "Stopped."))
+    if (!sol && working < Math.min(MIN_OK, ids.length) && !results.some(x => x.out.error === "Stopped."))
       patch(rd => ({ ...rd, notes: [...rd.notes, `Only ${working} model${working === 1 ? "" : "s"} could answer this time, and no more backups were available. Try again in a moment.`] }));
-    if (cid && !resuming) { const okIds = results.filter(x => !x.out.error).map(x => x.id); if (okIds.length) touchConversation(cid, okIds.slice(0, 4)); }
+    if (!sol && !resuming) {
+      const okIds = results.filter(x => !x.out.error).map(x => x.id).slice(0, 4);
+      if (okIds.length) { if (cid) touchConversation(cid, okIds); setTarget(okIds.length >= MIN_OK ? { kind: "same", models: okIds } : { kind: "new" }); }
+    }
     r.end();
   };
 
@@ -145,6 +162,8 @@ function CompareInner() {
   };
 
   const send = async (prompt: string) => {
+    if (target.kind === "winner") return runRound(prompt, [target.model], undefined, undefined, true);
+    if (target.kind === "same" && target.models.length >= MIN_OK) return runRound(prompt, target.models);
     if (!smart) {
       if (settings.compareModels.length < MIN_OK) { setNeedMore(true); return; }
       setNeedMore(false);
@@ -173,14 +192,15 @@ function CompareInner() {
   };
 
   const latest = rounds.length - 1;
-  const cols = latest >= 0 && rounds[latest].models.length ? rounds[latest].models : picked;
+  let latestCmp = -1; rounds.forEach((rd, i) => { if (!rd.solo) latestCmp = i; });
+  const cols = latestCmp >= 0 && rounds[latestCmp].models.length ? rounds[latestCmp].models : picked;
   const interrupted = latest >= 0 && !r.busy && !picking && rounds[latest].models.some(id => !rounds[latest].answers[id]);
-  const done = latest >= 0 ? Object.values(rounds[latest].answers).filter(a => a.text && !a.streaming && !a.error) : [];
+  const done = latestCmp >= 0 ? Object.values(rounds[latestCmp].answers).filter(a => a.text && !a.streaming && !a.error) : [];
   const anyStreaming = latest >= 0 && Object.values(rounds[latest].answers).some(a => a.streaming);
   const canCouncil = !r.busy && !anyStreaming && done.length >= 2 && !!judge;
 
   const council = async () => {
-    const idx = latest, rd = rounds[idx];
+    const idx = latestCmp, rd = rounds[idx];
     const entries = done.map(a => ({ model: a.model, text: a.text.slice(0, 12000) })).sort(() => Math.random() - 0.5);
     const key: Record<string, string> = {};
     entries.forEach((e, i) => { key[LETTERS[i]] = e.model; });
@@ -196,6 +216,18 @@ function CompareInner() {
     await r.runOne(judge, msgs, o => setVerdicts(vs => { const n = [...vs]; n[vi] = { ...n[vi], out: o }; return n; }), r.convId, "verdict", { round: idx, key });
     r.end();
   };
+
+  const winnerOf = (v: Verdict): string | null => {
+    const t = v.out.text || "";
+    const m = t.match(/WINNER:\s*([A-D])/i) || t.match(/##\s*Winner[\s\S]{0,400}?Answer\s+([A-D])\b/i);
+    return m ? v.key[m[1].toUpperCase()] || null : null;
+  };
+  const accept = (model: string, round: number) => {
+    setTarget({ kind: "winner", model });
+    if (r.convId) addMessage({ conversation_id: r.convId, role: "verdict", model, content: "", meta: { accepted: true, round } });
+  };
+  const cmpModels = latestCmp >= 0 ? rounds[latestCmp].models : [];
+  const soloModel = rounds.find(rd => rd.solo)?.models[0];
 
   const estFor = (id: string) => { const m = byId(id); return m && proposal ? estimateCost(m, proposal.prompt.length, settings.systemPrompt.length, proposal.data.difficulty) : 0; };
   const propTotal = proposal ? proposal.models.reduce((s, id) => s + estFor(id), 0) : 0;
@@ -284,10 +316,10 @@ function CompareInner() {
               <header className="col-head"><b>{name(id)}</b><span className="muted small">{id}</span></header>
               <div className="col-body">
                 {!rounds.length && <div className="muted small">Waiting for a prompt.</div>}
-                {rounds.map((rd, i) => (
+                {rounds.map((rd, i) => rd.solo ? null : (
                   <div key={i}>
                     <div className="mini-user">{rd.prompt}</div>
-                    {rd.answers[id] ? <Answer {...rd.answers[id]} /> : i === latest ? <div className="muted small">{r.busy ? "Waiting…" : "Didn't finish."}</div> : null}
+                    {rd.answers[id] ? <Answer {...rd.answers[id]} /> : i === latestCmp ? <div className="muted small">{r.busy ? "Waiting…" : "Didn't finish."}</div> : null}
                   </div>
                 ))}
               </div>
@@ -296,7 +328,7 @@ function CompareInner() {
         </div>
       )}
 
-      {latest >= 0 && done.length > 0 && (
+      {latestCmp >= 0 && done.length > 0 && target.kind !== "winner" && (
         <div className="council-bar">
           <div className="grow">
             <b>Not sure which answer to trust?</b>
@@ -308,7 +340,7 @@ function CompareInner() {
             </div>
           </div>
           <button className="btn primary" onClick={council} disabled={!canCouncil}>
-            {verdicts.some(v => v.round === latest) ? "Ask the council again" : "Ask the council"}
+            {verdicts.some(v => v.round === latestCmp) ? "Ask the council again" : "Ask the council"}
           </button>
         </div>
       )}
@@ -318,19 +350,59 @@ function CompareInner() {
         return (
           <div key={i} className="verdict">
             <div className="verdict-head">Council verdict <span className="muted small">round {v.round + 1}: {rounds[v.round]?.prompt.slice(0, 70)}{(rounds[v.round]?.prompt.length || 0) > 70 ? "…" : ""} · judge: {name(v.out.model)}</span></div>
-            <Answer {...v.out} />
+            <Answer {...v.out} text={v.out.text.replace(/^\s*WINNER:\s*[A-D]\s*\n+/i, "")} />
             {!v.out.streaming && Object.keys(v.key).length > 0 && (
               <div className="muted small verdict-key">
                 Key: {Object.entries(v.key).map(([l, id]) => `${l} = ${name(id)}`).join(" · ")}
                 {inPanel && " · The judge also answered in this round, so its own answer may be slightly favored."}
               </div>
             )}
+            {!v.out.streaming && v.out.text && i === verdicts.length - 1 && v.round === latestCmp && (() => {
+              const win = winnerOf(v);
+              if (win && target.kind === "winner" && target.model === win) return <div className="verdict-accept">Continuing with <b>{name(win)}</b>. Your follow-up questions go to this model only.</div>;
+              if (target.kind === "winner") return null;
+              return (
+                <div className="verdict-accept">
+                  {win ? <>
+                    <span>Council's pick: <b>{name(win)}</b></span>
+                    <button className="btn primary sm" onClick={() => accept(win, v.round)}>Continue with {name(win)}</button>
+                  </> : <>
+                    <span>The council didn't name a clear winner. Continue with one of these:</span>
+                    {Object.values(v.key).map(id => <button key={id} className="btn sm" onClick={() => accept(id, v.round)}>{name(id)}</button>)}
+                  </>}
+                  {target.kind !== "ask" && <button className="btn ghost sm" onClick={() => setTarget({ kind: "ask" })}>Don't use this</button>}
+                </div>
+              );
+            })()}
           </div>
         );
       })}
 
-      <Composer onSend={send} onStop={r.stop} busy={r.busy || picking} placeholder={smart ? "Ask anything. Collab will choose the models…" : "Ask all selected models…"}
-        disabled={!smart && !settings.compareModels.length ? "Add at least one model" : proposal ? "Confirm or cancel the picks above first" : undefined} />
+      {soloModel && (
+        <div className="solo-thread">
+          <div className="muted small">Follow-up conversation with <b>{name(soloModel)}</b></div>
+          {rounds.map((rd, i) => !rd.solo ? null : (
+            <div key={i}>
+              <div className="mini-user">{rd.prompt}</div>
+              {rd.models[0] && rd.answers[rd.models[0]] ? <Answer {...rd.answers[rd.models[0]]} /> : <div className="muted small">{r.busy && i === latest ? "Waiting…" : "Didn't finish."}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {rounds.length > 0 && !proposal && !picking && (
+        <div className="follow-bar">
+          {target.kind === "winner" && <><span>Follow-up questions go to <b>{name(target.model)}</b> only (the council's pick).</span><button className="btn ghost sm" onClick={() => setTarget({ kind: "ask" })}>Compare again</button></>}
+          {target.kind === "same" && <><span>Follow-up questions go to the same {target.models.length} models.</span><button className="btn ghost sm" onClick={() => setTarget({ kind: "new" })}>Choose different models</button></>}
+          {target.kind === "new" && <><span>Your next question starts a new comparison. {smart ? "Collab will choose the models and show you its picks first." : "It uses the models chosen at the top."}</span>{cmpModels.length >= MIN_OK && <button className="btn ghost sm" onClick={() => setTarget({ kind: "same", models: cmpModels })}>Use the same models</button>}</>}
+          {target.kind === "ask" && <><span>Where should your next question go?</span>
+            {cmpModels.length >= MIN_OK && <button className="btn primary sm" onClick={() => setTarget({ kind: "same", models: cmpModels })}>The same {cmpModels.length} models</button>}
+            <button className="btn sm" onClick={() => setTarget({ kind: "new" })}>New models</button></>}
+        </div>
+      )}
+
+      <Composer onSend={send} onStop={r.stop} busy={r.busy || picking} placeholder={target.kind === "winner" ? `Ask ${name(target.model)}…` : target.kind === "same" ? "Ask the same models…" : smart ? "Ask anything. Collab will choose the models…" : "Ask all selected models…"}
+        disabled={target.kind === "ask" ? "Choose where your next question goes" : target.kind === "new" && !smart && !settings.compareModels.length ? "Add at least one model" : proposal ? "Confirm or cancel the picks above first" : undefined} />
     </div>
   );
 }
