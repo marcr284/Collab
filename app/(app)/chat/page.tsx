@@ -4,6 +4,7 @@ import { useRun, type Out } from "@/lib/useRun";
 import ModelPicker from "@/components/ModelPicker";
 import Composer from "@/components/Composer";
 import Answer from "@/components/Answer";
+import Question from "@/components/Question";
 import PageHead from "@/components/Page";
 import type { Msg } from "@/lib/types";
 
@@ -41,8 +42,8 @@ function ChatInner() {
       <div className="thread">
         {!turns.length && <div className="empty">Ask {model ? name(model) : "a model"} anything to start.</div>}
         {turns.map((t, i) => t.role === "user"
-          ? <div key={i} className="bubble-user">{t.text}</div>
-          : <div key={i} className="bubble-ai"><div className="who">{name(t.out?.model || "")}</div><Answer {...(t.out as Out)} /></div>)}
+          ? <Question key={i} text={t.text} className="bubble-user" />
+          : <div key={i} className="bubble-ai"><div className="who">{name(t.out?.model || "")}</div><Answer {...(t.out as Out)} question={turns[i - 1]?.role === "user" ? turns[i - 1].text : undefined} /></div>)}
         <div ref={endRef} />
       </div>
       <Composer onSend={send} onStop={r.stop} busy={r.busy} disabled={!model ? "Choose a model first" : undefined} />

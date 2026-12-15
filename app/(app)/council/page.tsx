@@ -4,6 +4,7 @@ import { useRun, type Out } from "@/lib/useRun";
 import ModelPicker from "@/components/ModelPicker";
 import Composer from "@/components/Composer";
 import Answer from "@/components/Answer";
+import Question from "@/components/Question";
 import PageHead from "@/components/Page";
 import type { Msg } from "@/lib/types";
 
@@ -65,7 +66,7 @@ function CouncilInner() {
         {!sessions.length && <div className="empty">Pick two to four members and a judge, then ask a question worth a second opinion.</div>}
         {sessions.map((s, i) => (
           <div key={i} className="council-session">
-            <div className="bubble-user">{s.prompt}</div>
+            <Question text={s.prompt} className="bubble-user" />
             <div className="member-grid">
               {Object.values(s.answers).map(a => {
                 const k = `${i}-${a.model}`;

@@ -6,6 +6,7 @@ import { useRun, type Out } from "@/lib/useRun";
 import ModelPicker from "@/components/ModelPicker";
 import Composer from "@/components/Composer";
 import Answer from "@/components/Answer";
+import Question from "@/components/Question";
 import PageHead from "@/components/Page";
 import type { Msg } from "@/lib/types";
 import { estimateCost, type PickResult } from "@/lib/pick-shared";
@@ -329,8 +330,8 @@ function CompareInner() {
                 {!rounds.length && <div className="muted small">Waiting for a prompt.</div>}
                 {rounds.map((rd, i) => rd.solo ? null : (
                   <div key={i} id={id === cols[0] ? `round-${i}` : undefined} className="round-anchor">
-                    <div className="mini-user">{rd.prompt}</div>
-                    {rd.answers[id] ? <Answer {...rd.answers[id]} /> : i === latestCmp ? <div className="muted small">{r.busy ? "Waiting…" : "Didn't finish."}</div> : null}
+                    <Question text={rd.prompt} />
+                    {rd.answers[id] ? <Answer {...rd.answers[id]} question={rd.prompt} /> : i === latestCmp ? <div className="muted small">{r.busy ? "Waiting…" : "Didn't finish."}</div> : null}
                   </div>
                 ))}
               </div>
@@ -394,8 +395,8 @@ function CompareInner() {
           <div className="muted small">Follow-up conversation with <b>{name(soloModel)}</b></div>
           {rounds.map((rd, i) => !rd.solo ? null : (
             <div key={i} id={`round-${i}`} className="round-anchor">
-              <div className="mini-user">{rd.prompt}</div>
-              {rd.models[0] && rd.answers[rd.models[0]] ? <Answer {...rd.answers[rd.models[0]]} /> : <div className="muted small">{r.busy && i === latest ? "Waiting…" : "Didn't finish."}</div>}
+              <Question text={rd.prompt} />
+              {rd.models[0] && rd.answers[rd.models[0]] ? <Answer {...rd.answers[rd.models[0]]} question={rd.prompt} /> : <div className="muted small">{r.busy && i === latest ? "Waiting…" : "Didn't finish."}</div>}
               {!r.busy && rd.models[0] && (!rd.answers[rd.models[0]] || rd.answers[rd.models[0]].error) && (
                 <button className="btn sm" style={{ marginTop: 8 }} onClick={() => runRound(rd.prompt, [rd.models[0]], undefined, i)}>Try again</button>
               )}

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRun, type Out } from "@/lib/useRun";
 import Composer from "@/components/Composer";
 import Answer from "@/components/Answer";
+import Question from "@/components/Question";
 import PageHead from "@/components/Page";
 import { ROUTE_CATEGORIES, type Msg, type RouteCategory } from "@/lib/types";
 
@@ -68,12 +69,12 @@ function AutoInner() {
         {!turns.length && <div className="empty">Ask anything. You'll see which model was picked and why.</div>}
         {turns.map((t, i) => (
           <div key={i}>
-            <div className="bubble-user">{t.prompt}</div>
+            <Question text={t.prompt} className="bubble-user" />
             <div className="bubble-ai">
               <div className="route-badge">
                 {t.routing ? "Choosing a model…" : <>Routed to <b>{name(t.out?.model || modelFor(t.category || "quick"))}</b> · {label(t.category)}{t.reason ? ` — ${t.reason}` : ""}</>}
               </div>
-              {t.out && <Answer {...t.out} />}
+              {t.out && <Answer {...t.out} question={t.prompt} />}
             </div>
           </div>
         ))}

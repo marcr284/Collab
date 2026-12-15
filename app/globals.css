@@ -1,14 +1,14 @@
 /* Collab design: cool neutral canvas, teal + indigo brand (the two overlapping circles). */
 :root {
   --bg: #f5f6f8; --panel: #ffffff; --sidebar: #fbfbfc; --ink: #14171c; --muted: #667085; --line: #e4e7ec;
-  --brand: #0f766e; --brand-2: #6366f1; --brand-soft: #e6f4f2; --brand-ink: #0b5952;
+  --ask: #1d4ed8; --brand: #0f766e; --brand-2: #6366f1; --brand-soft: #e6f4f2; --brand-ink: #0b5952;
   --hover: #f0f2f5; --danger: #b42318; --ok: #067647; --warn: #b54708; --radius: 12px;
   --shadow: 0 1px 2px rgba(16, 24, 40, .06);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0f1115; --panel: #161a20; --sidebar: #12151a; --ink: #eceef2; --muted: #98a2b3; --line: #262b33;
-  --brand: #2dd4bf; --brand-2: #818cf8; --brand-soft: #0f2a28; --brand-ink: #5eead4; --hover: #1c2129;
+  --ask: #8ab4ff; --brand: #2dd4bf; --brand-2: #818cf8; --brand-soft: #0f2a28; --brand-ink: #5eead4; --hover: #1c2129;
   --danger: #f97066; --ok: #47cd89; --warn: #fdb022; --shadow: none;
 }
 :root[data-theme="light"] { color-scheme: light; }
@@ -16,7 +16,7 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #0f1115; --panel: #161a20; --sidebar: #12151a; --ink: #eceef2; --muted: #98a2b3; --line: #262b33;
-    --brand: #2dd4bf; --brand-2: #818cf8; --brand-soft: #0f2a28; --brand-ink: #5eead4; --hover: #1c2129;
+    --ask: #8ab4ff; --brand: #2dd4bf; --brand-2: #818cf8; --brand-soft: #0f2a28; --brand-ink: #5eead4; --hover: #1c2129;
     --danger: #f97066; --ok: #47cd89; --warn: #fdb022; --shadow: none;
   }
 }
@@ -249,3 +249,10 @@ textarea { resize: vertical; }
 .solo-thread { display: grid; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 
 .round-anchor { scroll-margin-top: 90px; }
+
+.q { display: block; color: var(--ask); font-weight: 700; font-size: 16px; line-height: 1.4; }
+.q .q-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.q .q-copy { display: flex; margin: 6px 0 0 auto; font-weight: 500; font-size: 12px; opacity: .7; color: var(--muted, inherit); }
+.q:hover .q-copy, .q .q-copy:focus-visible { opacity: 1; }
+.foot-actions { display: inline-flex; gap: 4px; }
+.answer-foot { flex-wrap: wrap; }
