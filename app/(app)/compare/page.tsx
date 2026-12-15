@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { touchConversation, addMessage } from "@/lib/db";
 import { useRun, type Out } from "@/lib/useRun";
@@ -112,7 +112,7 @@ function CompareInner() {
     if (resuming) cid = r.convId;
     else {
       setRounds(rs => [...rs, { prompt, answers: {}, models: ids, notes: [], solo: sol }]);
-      cid = await r.ensureConv(prompt, ids);
+      cid = await r.ensureConv(prompt, sol ? [] : ids);
       r.saveUser(cid, prompt, sol ? { solo: true } : undefined);
     }
     const attempt = async (id: string) => {
@@ -227,6 +227,16 @@ function CompareInner() {
     setTarget({ kind: "winner", model });
     if (r.convId) addMessage({ conversation_id: r.convId, role: "verdict", model, content: "", meta: { accepted: true, round } });
   };
+  // Bring a newly started question into view: the answer can land far below the verdict and the composer.
+  const lastCount = useRef(0);
+  useEffect(() => {
+    if (rounds.length === lastCount.current + 1) {
+      const i = rounds.length - 1;
+      setTimeout(() => document.getElementById(`round-${i}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+    }
+    lastCount.current = rounds.length;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rounds.length]);
   const cmpModels = latestCmp >= 0 ? rounds[latestCmp].models : [];
   const soloModel = rounds.find(rd => rd.solo)?.models[0];
 
@@ -318,7 +328,7 @@ function CompareInner() {
               <div className="col-body">
                 {!rounds.length && <div className="muted small">Waiting for a prompt.</div>}
                 {rounds.map((rd, i) => rd.solo ? null : (
-                  <div key={i}>
+                  <div key={i} id={id === cols[0] ? `round-${i}` : undefined} className="round-anchor">
                     <div className="mini-user">{rd.prompt}</div>
                     {rd.answers[id] ? <Answer {...rd.answers[id]} /> : i === latestCmp ? <div className="muted small">{r.busy ? "Waiting…" : "Didn't finish."}</div> : null}
                   </div>
@@ -383,9 +393,12 @@ function CompareInner() {
         <div className="solo-thread">
           <div className="muted small">Follow-up conversation with <b>{name(soloModel)}</b></div>
           {rounds.map((rd, i) => !rd.solo ? null : (
-            <div key={i}>
+            <div key={i} id={`round-${i}`} className="round-anchor">
               <div className="mini-user">{rd.prompt}</div>
               {rd.models[0] && rd.answers[rd.models[0]] ? <Answer {...rd.answers[rd.models[0]]} /> : <div className="muted small">{r.busy && i === latest ? "Waiting…" : "Didn't finish."}</div>}
+              {!r.busy && rd.models[0] && (!rd.answers[rd.models[0]] || rd.answers[rd.models[0]].error) && (
+                <button className="btn sm" style={{ marginTop: 8 }} onClick={() => runRound(rd.prompt, [rd.models[0]], undefined, i)}>Try again</button>
+              )}
             </div>
           ))}
         </div>

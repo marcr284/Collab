@@ -27,7 +27,7 @@ export function useRun(mode: Mode) {
   }, [cParam, newParam, mode]);
 
   const ensureConv = useCallback(async (title: string, models: string[]) => {
-    if (convId) { touchConversation(convId, models); return convId; }
+    if (convId) { touchConversation(convId, models.length ? models : undefined); return convId; }
     try {
       const c = await createConversation(mode, title, models);
       setConvId(c.id);
